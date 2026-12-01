@@ -5,8 +5,8 @@
 
 ## 절대 규칙
 
-1. **스펙 없이 구현 금지.** 새 기능/모듈 구현 전, 해당 **프로젝트 루트**의 Feature SPEC
-   (`.telos/specs/<slug>/<slug>.spec.md`, 레거시 `SPEC.md` fallback)에 목표·제약·인수 기준(acceptance criteria)이 구체적이어야 한다. 없거나 모호하면
+1. **스펙 없이 구현 금지.** 새 기능/모듈 구현 전, 해당 프로젝트의 Feature SPEC
+   (`telos workspace --project-root .`가 반환하는 `~/.telos/projects/<id>/specs/<slug>/<slug>.spec.md`, 레거시 `SPEC.md` fallback)에 목표·제약·인수 기준(acceptance criteria)이 구체적이어야 한다. 없거나 모호하면
    코드를 쓰지 말고 `/telos:spec` 을 먼저 돌리도록 사용자에게 요청한다.
 2. **항상 Feature SPEC을 먼저 읽는다.** 구현·수정·평가 시작 시 새 파일명을 우선하고 레거시 `SPEC.md`를 fallback으로 읽어
    그 인수 기준을 기준점으로 삼는다.

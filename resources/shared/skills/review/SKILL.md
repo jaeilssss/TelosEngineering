@@ -5,7 +5,7 @@ description: "Review Telos rejection history and propose human-approved preventi
 
 # Telos History Review
 
-Use `telos history --since <duration> --project-root .` to inspect repeated rejection evidence. This skill is report-only: do not edit source, tests, skills, or `.telos/project.yml`.
+Use `telos history --since <duration> --project-root .` to inspect repeated rejection evidence. This skill is report-only: do not edit source, tests, skills, or the workspace `project.yml`.
 
 ## Workflow
 

@@ -10,10 +10,11 @@ import { doctorProject, initProject } from "./project-setup.js";
 import { historySince } from "./history.js";
 import { prdStatus } from "./prd-status.js";
 import { install, uninstall } from "./installers.js";
-import { legacyWorkspacePath, workspaceFor } from "./storage.js";
+import { legacyWorkspacePath, normalizeRemote, workspaceFor, workspaceId } from "./storage.js";
 import { featureSpecPath, featureSpecPaths } from "./document-paths.js";
 
-process.env.TELOS_HOME = join(tmpdir(), "telos-test-home");
+process.env.TELOS_HOME = mkdtempSync(join(tmpdir(), "telos-test-home-"));
+const ws = (root: string) => workspaceFor(root).path;
 
 function featureSpec(root: string, slug: string, content = "# Feature SPEC\n", format: "new" | "legacy" = "new") {
   const paths = featureSpecPaths(root, slug);
@@ -24,9 +25,9 @@ function featureSpec(root: string, slug: string, content = "# Feature SPEC\n", f
 }
 
 function verifiedRun(root: string, slug: string, maxIterations = 2) {
-  const project = join(root, ".telos", "project.yml");
+  const project = join(ws(root), "project.yml");
   if (!existsSync(project)) {
-    mkdirSync(join(root, ".telos"), { recursive: true });
+    mkdirSync(join(ws(root)), { recursive: true });
     writeFileSync(project, "modules:\n  - name: all\n    paths: [\"**\"]\n    verify: [\"node -e \\\"process.exit(0)\\\"\"]\n");
   }
   featureSpec(root, slug);
@@ -39,13 +40,13 @@ test("keeps runs independent for feature SPEC slugs", () => {
   featureSpec(root, "first-feature"); featureSpec(root, "second-feature");
   startRun(root, "first-feature", ["testing"], 2);
   startRun(root, "second-feature", ["debugging"], 2);
-  writeFileSync(join(root, ".telos", "active"), "first-feature\n");
+  writeFileSync(join(ws(root), "active"), "first-feature\n");
   storeVerificationSnapshot(root, verifyChanged(root));
   recordResult(root, "first-feature", "rejected", "AC1 | test failed | npm test | Stage1: yes");
   assert.equal(retryRun(root, "first-feature", ["testing"]).iteration, 2);
   assert.equal(loadRunState(root, "second-feature")?.status, "running");
-  assert.equal(existsSync(join(root, ".telos", "runs", "first-feature.json")), true);
-  assert.equal(existsSync(join(root, ".telos", "runs", "second-feature.json")), true);
+  assert.equal(existsSync(join(ws(root), "runs", "first-feature.json")), true);
+  assert.equal(existsSync(join(ws(root), "runs", "second-feature.json")), true);
 });
 
 test("rejects invalid slugs and missing Feature SPECs", () => {
@@ -56,25 +57,105 @@ test("rejects invalid slugs and missing Feature SPECs", () => {
   assert.throws(() => execFileSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "run", "start", "--project-root", root], { encoding: "utf8", stdio: "pipe" }), (error: unknown) => /--spec <slug> is required/.test((error as { stderr: string }).stderr));
 });
 
-test("always keeps Telos workspace data inside the project", () => {
-  const root = mkdtempSync(join(tmpdir(), "telos-workspace-"));
+function gitRoot(prefix: string, remote?: string) {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  execFileSync("git", ["init", "--quiet"], { cwd: root });
+  if (remote) execFileSync("git", ["remote", "add", "origin", remote], { cwd: root });
+  return root;
+}
+const projectYml = "modules:\n  - name: all\n    paths: [\"**\"]\n    verify: []\n";
+
+test("stores the Telos workspace under TELOS_HOME and never creates a project .telos", () => {
+  const root = gitRoot("telos-workspace-");
   const workspace = workspaceFor(root);
-  assert.equal(workspace.path, join(root, ".telos"));
+  assert.equal(workspace.path, join(process.env.TELOS_HOME!, "projects", workspace.id));
   assert.equal(existsSync(workspace.path), true);
-  assert.throws(() => execFileSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "init", "--project-root", root, "--storage", "global"], { encoding: "utf8", stdio: "pipe" }), /--storage is no longer supported/);
+  initProject(root); assert.equal(existsSync(join(workspace.path, "project.yml")), true);
+  doctorProject(root);
+  const cliWorkspace = JSON.parse(execFileSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "workspace", "--project-root", root], { encoding: "utf8" }));
+  assert.equal(cliWorkspace.path, workspace.path);
+  assert.equal(existsSync(join(root, ".telos")), false);
 });
 
-test("copies a legacy global workspace into the project on first use", () => {
-  const root = mkdtempSync(join(tmpdir(), "telos-legacy-workspace-"));
-  const legacy = legacyWorkspacePath(root);
-  mkdirSync(join(legacy, "specs", "legacy-feature"), { recursive: true });
-  writeFileSync(join(legacy, "project.yml"), "modules:\n  - name: all\n    paths: [\"**\"]\n    verify: []\n");
-  writeFileSync(join(legacy, "specs", "legacy-feature", "SPEC.md"), "# Legacy SPEC\n");
-  const workspace = workspaceFor(root);
-  assert.equal(workspace.path, join(root, ".telos"));
-  assert.equal(readFileSync(join(workspace.path, "specs", "legacy-feature", "SPEC.md"), "utf8"), "# Legacy SPEC\n");
-  assert.equal(existsSync(legacy), true);
+test("derives one workspace id per repository regardless of remote URL form", () => {
+  assert.equal(normalizeRemote("https://github.com/Owner/Repo.git"), "github.com/Owner/Repo");
+  assert.equal(normalizeRemote("git@GitHub.com:Owner/Repo.git"), "github.com/Owner/Repo");
+  assert.equal(normalizeRemote("ssh://git@github.com/Owner/Repo/"), "github.com/Owner/Repo");
+  const ids = ["https://github.com/a/b.git", "git@github.com:a/b.git", "ssh://git@github.com/a/b"].map((remote) => workspaceId(gitRoot("telos-id-", remote)));
+  assert.equal(new Set(ids).size, 1); assert.match(ids[0], /^b-[0-9a-f]{12}$/);
+  const local = gitRoot("telos-id-local-");
+  assert.notEqual(workspaceId(local), workspaceId(gitRoot("telos-id-local-")));
+  assert.match(workspaceId(local), /^telos-id-local-[A-Za-z0-9_-]+-[0-9a-f]{12}$/);
 });
+
+test("moves a project .telos into the global workspace and deletes the original", () => {
+  const root = gitRoot("telos-move-", "git@github.com:a/move-me.git");
+  mkdirSync(join(root, ".telos", "specs", "moved"), { recursive: true });
+  writeFileSync(join(root, ".telos", "project.yml"), projectYml);
+  writeFileSync(join(root, ".telos", "specs", "moved", "moved.spec.md"), "# moved\n");
+  const target = join(process.env.TELOS_HOME!, "projects", workspaceId(root));
+  mkdirSync(join(target, "hook-warnings"), { recursive: true }); writeFileSync(join(target, "hook-warnings", "marker"), "");
+  const workspace = workspaceFor(root);
+  assert.equal(workspace.migratedFrom, join(root, ".telos"));
+  assert.equal(readFileSync(join(workspace.path, "specs", "moved", "moved.spec.md"), "utf8"), "# moved\n");
+  assert.equal(existsSync(join(workspace.path, "project.yml")), true);
+  assert.equal(existsSync(join(workspace.path, "hook-warnings", "marker")), true);
+  assert.equal(existsSync(join(root, ".telos")), false);
+  assert.deepEqual(workspace.warnings, [`Moved ${join(root, ".telos")} to ${workspace.path}; commit the removal of tracked .telos files.`]);
+  assert.equal(workspaceFor(root).migratedFrom, undefined);
+  const doctorRoot = repository({ "README.md": "initial" }, "", false);
+  mkdirSync(join(doctorRoot, ".telos"), { recursive: true }); writeFileSync(join(doctorRoot, ".telos", "project.yml"), projectYml);
+  const doctorTarget = join(process.env.TELOS_HOME!, "projects", workspaceId(doctorRoot));
+  assert.deepEqual(doctorProject(doctorRoot).warnings, [`Moved ${join(doctorRoot, ".telos")} to ${doctorTarget}; commit the removal of tracked .telos files.`]);
+});
+
+test("moves a 2026-09-14 workspace id folder to the normalized id", () => {
+  const root = gitRoot("telos-legacy-id-", "https://github.com/a/legacy-id.git");
+  const legacy = legacyWorkspacePath(root);
+  assert.notEqual(legacy, join(process.env.TELOS_HOME!, "projects", workspaceId(root)));
+  mkdirSync(join(legacy, "specs", "old"), { recursive: true });
+  writeFileSync(join(legacy, "project.yml"), projectYml); writeFileSync(join(legacy, "specs", "old", "SPEC.md"), "# old\n");
+  const workspace = workspaceFor(root);
+  assert.equal(workspace.migratedFrom, legacy);
+  assert.equal(readFileSync(join(workspace.path, "specs", "old", "SPEC.md"), "utf8"), "# old\n");
+  assert.equal(existsSync(legacy), false);
+});
+
+test("keeps a project .telos and warns when the global workspace is already initialized", () => {
+  const root = gitRoot("telos-both-");
+  const path = ws(root); writeFileSync(join(path, "project.yml"), projectYml);
+  mkdirSync(join(root, ".telos"), { recursive: true }); writeFileSync(join(root, ".telos", "project.yml"), "local");
+  const expected = `Project-local ${join(root, ".telos")} is ignored; Telos uses ${path}. Remove ${join(root, ".telos")} after checking its contents.`;
+  const workspace = workspaceFor(root);
+  assert.equal(workspace.path, path); assert.equal(workspace.migratedFrom, undefined);
+  assert.deepEqual(workspace.warnings, [expected]);
+  assert.equal(readFileSync(join(root, ".telos", "project.yml"), "utf8"), "local");
+  const diagnosis = doctorProject(root);
+  assert.equal(diagnosis.status, "warning"); assert.deepEqual(diagnosis.warnings, [expected]);
+});
+
+test("never treats TELOS_HOME itself as a project .telos", () => {
+  const previous = process.env.TELOS_HOME;
+  const root = gitRoot("telos-home-root-"); process.env.TELOS_HOME = join(root, ".telos");
+  try {
+    mkdirSync(join(root, ".telos", "plugins"), { recursive: true }); writeFileSync(join(root, ".telos", "plugins", "keep"), "keep");
+    const workspace = workspaceFor(root);
+    assert.equal(workspace.migratedFrom, undefined); assert.deepEqual(workspace.warnings, []);
+    assert.equal(readFileSync(join(root, ".telos", "plugins", "keep"), "utf8"), "keep");
+  } finally { process.env.TELOS_HOME = previous; }
+});
+
+test("all hook scripts resolve the same global workspace as the CLI", () => {
+  const root = gitRoot("telos-hook-path-", "git@github.com:a/hook-path.git"); mkdirSync(join(root, "src")); writeFileSync(join(root, "src", "app.ts"), "code");
+  writeFileSync(join(ws(root), "project.yml"), "modules: [\n");
+  const scripts = [join(process.cwd(), "resources", "codex", "telos", "scripts", "spec_gate.mjs"), join(process.cwd(), "resources", "claude-marketplace", "plugins", "telos", "scripts", "spec_gate.mjs"), join(process.cwd(), "resources", "claude-marketplace", "plugins", "telos", "scripts", "session_context.mjs")];
+  for (const script of scripts) {
+    const output = execFileSync(process.execPath, [script], { input: JSON.stringify({ cwd: root, tool_input: { file_path: "src/app.ts" } }), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_ROOT: join(process.cwd(), "resources", "claude-marketplace", "plugins", "telos") } });
+    assert.match(output, /invalid YAML/, script);
+  }
+  assert.equal(existsSync(join(root, ".telos")), false);
+});
+
 
 test("prefers searchable Feature SPEC filenames and falls back to legacy files", () => {
   const root = mkdtempSync(join(tmpdir(), "telos-document-paths-"));
@@ -85,68 +166,68 @@ test("prefers searchable Feature SPEC filenames and falls back to legacy files",
   assert.equal(featureSpecPath(root, "mixed"), newPath);
   assert.equal(readFileSync(featureSpecPath(root, "mixed"), "utf8"), "new");
   assert.equal(existsSync(oldPath), true);
-  assert.equal(featureSpecPaths(root, "created").preferred, join(root, ".telos", "specs", "created", "created.spec.md"));
+  assert.equal(featureSpecPaths(root, "created").preferred, join(ws(root), "specs", "created", "created.spec.md"));
 });
 
 test("keeps Run and Eval state paths unchanged for a legacy Feature SPEC", () => {
   const root = repository({ "README.md": "initial" }, "modules:\n  - name: all\n    paths: [\"**\"]\n    verify: [\"node -e \\\"process.exit(0)\\\"\"]\n");
   featureSpec(root, "legacy-run", "Status: frozen\n", "legacy");
   startRun(root, "legacy-run", [], 1);
-  assert.equal(existsSync(join(root, ".telos", "runs", "legacy-run.json")), true);
+  assert.equal(existsSync(join(ws(root), "runs", "legacy-run.json")), true);
   storeVerificationSnapshot(root, verifyChanged(root));
   recordResult(root, "legacy-run", "approved", "complete");
-  assert.equal(existsSync(join(root, ".telos", "evals", "legacy-run", "1.md")), true);
+  assert.equal(existsSync(join(ws(root), "evals", "legacy-run", "1.md")), true);
 });
 
 test("reports PRD-linked SPEC progress and next actions", () => {
   const root = repository({ "README.md": "initial" });
-  const prd = join(root, ".telos", "discoveries", "orders", "orders.prd.md");
+  const prd = join(ws(root), "discoveries", "orders", "orders.prd.md");
   mkdirSync(join(prd, ".."), { recursive: true });
   featureSpec(root, "draft-order", "Status: draft\n"); featureSpec(root, "frozen-order", "Status: frozen\n"); featureSpec(root, "done-order", "Status: frozen\n"); featureSpec(root, "legacy-order", "Status: frozen\n", "legacy");
-  mkdirSync(join(root, ".telos", "runs"), { recursive: true });
-  writeFileSync(join(root, ".telos", "runs", "done-order.json"), JSON.stringify({ status: "complete" }));
+  mkdirSync(join(ws(root), "runs"), { recursive: true });
+  writeFileSync(join(ws(root), "runs", "done-order.json"), JSON.stringify({ status: "complete" }));
   writeFileSync(prd, "# PRD\n\n## 9. Related SPECs\n\n| SPEC | Responsibility |\n|---|---|\n| [Draft](../../specs/draft-order/draft-order.spec.md) | Draft work |\n| [Frozen](../../specs/frozen-order/frozen-order.spec.md) | Frozen work |\n| [Done](../../specs/done-order/done-order.spec.md) | Done work |\n| [Legacy](../../specs/legacy-order/SPEC.md) | Legacy work |\n| [Missing](../../specs/missing-order/missing-order.spec.md) | Missing work |\n");
-  assert.deepEqual(prdStatus(root, ".telos/discoveries/orders/orders.prd.md").specs.map((spec) => [spec.status, spec.nextAction]), [["draft", "resolve open questions"], ["frozen", "start run"], ["complete", "none"], ["frozen", "start run"], ["missing", "fix link or create SPEC"]]);
-  writeFileSync(join(root, ".telos", "runs", "frozen-order.json"), JSON.stringify({ status: "rejected", iteration: 5, maxIterations: 5 }));
-  assert.deepEqual(prdStatus(root, ".telos/discoveries/orders/orders.prd.md", ["frozen-order"]).specs.map((spec) => [spec.status, spec.nextAction]), [["rejected", "request direction and extend run"]]);
+  assert.deepEqual(prdStatus(root, join(ws(root), "discoveries", "orders", "orders.prd.md")).specs.map((spec) => [spec.status, spec.nextAction]), [["draft", "resolve open questions"], ["frozen", "start run"], ["complete", "none"], ["frozen", "start run"], ["missing", "fix link or create SPEC"]]);
+  writeFileSync(join(ws(root), "runs", "frozen-order.json"), JSON.stringify({ status: "rejected", iteration: 5, maxIterations: 5 }));
+  assert.deepEqual(prdStatus(root, join(ws(root), "discoveries", "orders", "orders.prd.md"), ["frozen-order"]).specs.map((spec) => [spec.status, spec.nextAction]), [["rejected", "request direction and extend run"]]);
 });
 
 test("supersedes a non-complete Run before revising its SPEC", () => {
   const root = repository({ "README.md": "initial" }); featureSpec(root, "revised-feature", "Status: frozen\n"); startRun(root, "revised-feature", [], 2);
   const state = supersedeRun(root, "revised-feature", "PRD revision requires a new contract");
   assert.equal(state.history.at(-1)?.status, "superseded");
-  assert.equal(existsSync(join(root, ".telos", "runs", "revised-feature.json")), false);
-  assert.equal(existsSync(join(root, ".telos", "runs", "archive")), true);
-  assert.equal(existsSync(join(root, ".telos", "active")), false);
+  assert.equal(existsSync(join(ws(root), "runs", "revised-feature.json")), false);
+  assert.equal(existsSync(join(ws(root), "runs", "archive")), true);
+  assert.equal(existsSync(join(ws(root), "active")), false);
   writeFileSync(featureSpecPath(root, "revised-feature"), "Status: frozen\nRevision: 2\n");
   assert.equal(startRun(root, "revised-feature", [], 2).iteration, 1);
 });
 
 test("never overwrites an active running slug", () => {
   const root = repository({ "README.md": "initial" }); featureSpec(root, "active-run"); startRun(root, "active-run", [], 2);
-  const before = readFileSync(join(root, ".telos", "runs", "active-run.json"), "utf8");
+  const before = readFileSync(join(ws(root), "runs", "active-run.json"), "utf8");
   assert.throws(() => startRun(root, "active-run", [], 3), /already active/);
-  assert.equal(readFileSync(join(root, ".telos", "runs", "active-run.json"), "utf8"), before);
+  assert.equal(readFileSync(join(ws(root), "runs", "active-run.json"), "utf8"), before);
 });
 
 test("blocks state transitions when the Feature SPEC changes", () => {
   const root = mkdtempSync(join(tmpdir(), "telos-")); featureSpec(root, "changed-spec", "original");
   startRun(root, "changed-spec", [], 2); writeFileSync(featureSpecPath(root, "changed-spec"), "changed");
   assert.throws(() => recordResult(root, "changed-spec", "rejected", "AC1 | failed | npm test | Stage1: yes"), /SPEC changed/);
-  const state = loadRunState(root, "changed-spec")!; state.status = "rejected"; writeFileSync(join(root, ".telos", "runs", "changed-spec.json"), JSON.stringify(state));
+  const state = loadRunState(root, "changed-spec")!; state.status = "rejected"; writeFileSync(join(ws(root), "runs", "changed-spec.json"), JSON.stringify(state));
   assert.throws(() => retryRun(root, "changed-spec", []), /SPEC changed/);
-  state.status = "blocked"; writeFileSync(join(root, ".telos", "runs", "changed-spec.json"), JSON.stringify(state));
+  state.status = "blocked"; writeFileSync(join(ws(root), "runs", "changed-spec.json"), JSON.stringify(state));
   assert.throws(() => unblockRun(root, "changed-spec", "user confirmed"), /SPEC changed/);
 });
 
 test("unblocks only a matching blocked run and writes Eval reports", () => {
   const root = repository({ "README.md": "initial" }); verifiedRun(root, "blocked-feature");
   recordResult(root, "blocked-feature", "blocked", "waiting for access");
-  const report = readFileSync(join(root, ".telos", "evals", "blocked-feature", "1.md"), "utf8");
+  const report = readFileSync(join(ws(root), "evals", "blocked-feature", "1.md"), "utf8");
   assert.match(report, /Slug: blocked-feature/); assert.match(report, /Iteration: 1/); assert.match(report, /Status: blocked/); assert.match(report, /Summary: waiting for access/); assert.match(report, /SPEC hash: [a-f0-9]{64}/); assert.match(report, /Timestamp:/);
   assert.equal(unblockRun(root, "blocked-feature", "access granted").iteration, 2);
   storeVerificationSnapshot(root, verifyChanged(root)); recordResult(root, "blocked-feature", "approved", "complete");
-  assert.equal(existsSync(join(root, ".telos", "evals", "blocked-feature", "2.md")), true);
+  assert.equal(existsSync(join(ws(root), "evals", "blocked-feature", "2.md")), true);
   assert.match(JSON.stringify(loadRunState(root, "blocked-feature")!.history), /access granted/);
   assert.throws(() => unblockRun(root, "blocked-feature", "again"), /blocked Telos run/);
 });
@@ -154,10 +235,10 @@ test("unblocks only a matching blocked run and writes Eval reports", () => {
 test("records the active Feature SPEC and both hooks gate matching module paths", () => {
   const root = mkdtempSync(join(tmpdir(), "telos-hook-"));
   featureSpec(root, "hook-feature", "Status: frozen\nTest strategy: test-after\n");
-  mkdirSync(join(root, ".telos"), { recursive: true });
-  writeFileSync(join(root, ".telos", "project.yml"), "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: [\"npm test\"]\n");
+  mkdirSync(join(ws(root)), { recursive: true });
+  writeFileSync(join(ws(root), "project.yml"), "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: [\"npm test\"]\n");
   startRun(root, "hook-feature", [], 1);
-  assert.equal(readFileSync(join(root, ".telos", "active"), "utf8"), "hook-feature\n");
+  assert.equal(readFileSync(join(ws(root), "active"), "utf8"), "hook-feature\n");
   const input = JSON.stringify({ cwd: root, tool_input: { file_path: "src/App.kt" } });
   for (const script of [join(process.cwd(), "resources", "codex", "telos", "scripts", "spec_gate.mjs"), join(process.cwd(), "resources", "claude-marketplace", "plugins", "telos", "scripts", "spec_gate.mjs")]) assert.equal(execFileSync(process.execPath, [script], { input, encoding: "utf8" }), "");
   writeFileSync(featureSpecPath(root, "hook-feature"), "Status: draft\nTest strategy: test-after\n");
@@ -165,7 +246,7 @@ test("records the active Feature SPEC and both hooks gate matching module paths"
   const unrelated = JSON.stringify({ cwd: root, tool_input: { file_path: "docs/readme.md" } });
   for (const script of [join(process.cwd(), "resources", "codex", "telos", "scripts", "spec_gate.mjs"), join(process.cwd(), "resources", "claude-marketplace", "plugins", "telos", "scripts", "spec_gate.mjs")]) assert.equal(execFileSync(process.execPath, [script], { input: unrelated, encoding: "utf8" }), "");
   featureSpec(root, "legacy-hook", "Status: frozen\nTest strategy: test-after\n", "legacy");
-  writeFileSync(join(root, ".telos", "active"), "legacy-hook\n");
+  writeFileSync(join(ws(root), "active"), "legacy-hook\n");
   for (const script of [join(process.cwd(), "resources", "codex", "telos", "scripts", "spec_gate.mjs"), join(process.cwd(), "resources", "claude-marketplace", "plugins", "telos", "scripts", "spec_gate.mjs")]) assert.equal(execFileSync(process.execPath, [script], { input, encoding: "utf8" }), "");
 });
 
@@ -177,9 +258,9 @@ test("hooks report project configuration problems once per session", () => {
   assert.equal(execFileSync(process.execPath, [codex], { input: event, encoding: "utf8" }), "");
   const withoutSession = JSON.stringify({ cwd: root, tool_input: { file_path: "src/app.ts" } });
   assert.match(execFileSync(process.execPath, [codex], { input: withoutSession, encoding: "utf8" }), /project.yml is missing/);
-  mkdirSync(join(root, ".telos"), { recursive: true }); writeFileSync(join(root, ".telos", "project.yml"), "modules: [\n");
+  mkdirSync(join(ws(root)), { recursive: true }); writeFileSync(join(ws(root), "project.yml"), "modules: [\n");
   assert.match(execFileSync(process.execPath, [codex], { input: withoutSession, encoding: "utf8" }), /invalid YAML/);
-  writeFileSync(join(root, ".telos", "project.yml"), "modules:\n  - name: app\n    paths: []\n    verify: []\n");
+  writeFileSync(join(ws(root), "project.yml"), "modules:\n  - name: app\n    paths: []\n    verify: []\n");
   assert.match(execFileSync(process.execPath, [codex], { input: withoutSession, encoding: "utf8" }), /paths must contain/);
 
   const claudeRoot = join(process.cwd(), "resources", "claude-marketplace", "plugins", "telos");
@@ -196,7 +277,7 @@ function repository(files: Record<string, string>, project = "", ignoreRuntimeSt
   for (const [path, content] of Object.entries(files)) {
     const target = join(root, path); mkdirSync(join(target, ".."), { recursive: true }); writeFileSync(target, content);
   }
-  if (project) { mkdirSync(join(root, ".telos"), { recursive: true }); writeFileSync(join(root, ".telos", "project.yml"), project); }
+  if (project) { mkdirSync(join(ws(root)), { recursive: true }); writeFileSync(join(ws(root), "project.yml"), project); }
   execFileSync("git", ["init", "--quiet"], { cwd: root });
   execFileSync("git", ["add", "."], { cwd: root });
   execFileSync("git", ["-c", "user.name=Telos", "-c", "user.email=telos@example.test", "commit", "--quiet", "-m", "initial"], { cwd: root });
@@ -219,15 +300,6 @@ test("records successfully when only unignored Telos runtime state changes after
   assert.equal(recordResult(root, "runtime-only", "approved", "all good").status, "complete");
 });
 
-test("records successfully when tracked Telos runtime state changes after verification", () => {
-  const root = repository({ "src/app.ts": "initial" }, "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: [\"node -e \\\"process.exit(0)\\\"\"]\n");
-  featureSpec(root, "tracked-runtime"); startRun(root, "tracked-runtime", [], 2);
-  execFileSync("git", ["add", "-f", ".telos/runs/tracked-runtime.json"], { cwd: root });
-  execFileSync("git", ["-c", "user.name=Telos", "-c", "user.email=telos@example.test", "commit", "--quiet", "-m", "track runtime state"], { cwd: root });
-  storeVerificationSnapshot(root, verifyChanged(root));
-  assert.equal(recordResult(root, "tracked-runtime", "approved", "all good").status, "complete");
-});
-
 test("keeps source changes after verification blocked and identifies the changed path", () => {
   const root = repository({ "src/app.ts": "initial" }, "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: [\"node -e \\\"process.exit(0)\\\"\"]\n");
   featureSpec(root, "source-change"); startRun(root, "source-change", [], 2);
@@ -246,12 +318,12 @@ test("persists a failed Stage 1 snapshot so the rejection can be recorded", () =
 
 test("validates rejected summaries without mutating run state", () => {
   const root = repository({ "README.md": "initial" }); verifiedRun(root, "summary-format");
-  const before = readFileSync(join(root, ".telos", "runs", "summary-format.json"), "utf8");
+  const before = readFileSync(join(ws(root), "runs", "summary-format.json"), "utf8");
   for (const summary of ["tests failed", "AC1 |   | npm test | Stage1: yes", "AC1 | missing |   | Stage1: no", "AC1 | missing | extra | npm test | Stage1: yes"]) {
     assert.throws(() => recordResult(root, "summary-format", "rejected", summary), /rejected summary/);
-    assert.equal(readFileSync(join(root, ".telos", "runs", "summary-format.json"), "utf8"), before);
+    assert.equal(readFileSync(join(ws(root), "runs", "summary-format.json"), "utf8"), before);
   }
-  assert.equal(existsSync(join(root, ".telos", "evals", "summary-format")), false);
+  assert.equal(existsSync(join(ws(root), "evals", "summary-format")), false);
 });
 
 test("archives an earlier run and its Eval reports before restarting", () => {
@@ -259,12 +331,12 @@ test("archives an earlier run and its Eval reports before restarting", () => {
   recordResult(root, "archive-run", "rejected", "AC1 | incomplete | npm test | Stage1: yes");
   retryRun(root, "archive-run", []); storeVerificationSnapshot(root, verifyChanged(root)); recordResult(root, "archive-run", "approved", "complete");
   startRun(root, "archive-run", [], 3);
-  const runArchives = readdirSync(join(root, ".telos", "runs", "archive"));
-  const evalArchives = readdirSync(join(root, ".telos", "evals", "archive"));
+  const runArchives = readdirSync(join(ws(root), "runs", "archive"));
+  const evalArchives = readdirSync(join(ws(root), "evals", "archive"));
   assert.equal(runArchives.length, 1); assert.equal(evalArchives.length, 1);
   assert.equal(runArchives[0].replace(/\.json$/, ""), evalArchives[0]);
-  assert.deepEqual(readdirSync(join(root, ".telos", "evals", "archive", evalArchives[0])).sort(), ["1.md", "2.md"]);
-  assert.equal((JSON.parse(readFileSync(join(root, ".telos", "runs", "archive", runArchives[0]), "utf8")) as { history: unknown[] }).history.length, 4);
+  assert.deepEqual(readdirSync(join(ws(root), "evals", "archive", evalArchives[0])).sort(), ["1.md", "2.md"]);
+  assert.equal((JSON.parse(readFileSync(join(ws(root), "runs", "archive", runArchives[0]), "utf8")) as { history: unknown[] }).history.length, 4);
   assert.equal(loadRunState(root, "archive-run")?.iteration, 1);
 });
 
@@ -374,7 +446,7 @@ test("returns no-op when the worktree has no changes", () => {
   const root = repository({ "src/app.ts": "initial" }, "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: []\n");
   assert.equal(verifyChanged(root).reason, "no-changes");
   assert.match(execFileSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "verify", "--changed", "--project-root", root], { encoding: "utf8" }), /no-changes/);
-  assert.equal(existsSync(join(root, ".telos", "runs")), false);
+  assert.equal(existsSync(join(ws(root), "runs")), false);
 });
 
 test("includes untracked files in changed module selection", () => {
@@ -414,7 +486,7 @@ test("reports command output tails and distinguishes risk checker errors", () =>
       - 'node -e "console.error(\"useful failure\"); process.exit(3)"'
 `);
   writeFileSync(join(root, "src", "app.ts"), "changed"); expectVerificationError(() => verifyChanged(root), /useful failure/);
-  writeFileSync(join(root, ".telos", "project.yml"), `modules:
+  writeFileSync(join(ws(root), "project.yml"), `modules:
   - name: app
     paths: ["src/**"]
     verify:
@@ -453,19 +525,18 @@ risks:
 test("initializes and diagnoses project configuration", () => {
   const root = repository({ "package.json": JSON.stringify({ scripts: { test: "node --test" } }) });
   const created = initProject(root); assert.deepEqual(created.verify, ["npm test"]); assert.match(created.config, /paths: \["\*\*"\]/);
-  assert.equal(created.path, join(root, ".telos", "project.yml")); assert.deepEqual(created.gitignoreAdded, []); assert.throws(() => initProject(root), /already exists/); const diagnosis = doctorProject(root); assert.equal(diagnosis.status, "passed"); assert.deepEqual(diagnosis.warnings, []); assert.equal(diagnosis.modules[0].commands[0].status, "passed");
+  assert.equal(created.path, join(ws(root), "project.yml")); assert.throws(() => initProject(root), /already exists/); const diagnosis = doctorProject(root); assert.equal(diagnosis.status, "passed"); assert.deepEqual(diagnosis.warnings, []); assert.equal(diagnosis.modules[0].commands[0].status, "passed");
 });
 
-test("initialization adds runtime state ignores and doctor warns about tracked runtime state", () => {
+test("initialization leaves .gitignore untouched and rejects --storage", () => {
   const root = repository({ "README.md": "initial" }, "", false);
   const created = initProject(root);
-  assert.deepEqual(created.gitignoreAdded, [".telos/runs/", ".telos/evals/", ".telos/active", ".telos/hook-warnings/"]);
-  assert.match(readFileSync(join(root, ".gitignore"), "utf8"), /\.telos\/hook-warnings\//);
-  mkdirSync(join(root, ".telos", "runs"), { recursive: true }); writeFileSync(join(root, ".telos", "runs", "old.json"), "{}");
-  execFileSync("git", ["add", "-f", ".telos/runs/old.json"], { cwd: root });
-  execFileSync("git", ["-c", "user.name=Telos", "-c", "user.email=telos@example.test", "commit", "--quiet", "-m", "track runtime state"], { cwd: root });
-  const diagnosis = doctorProject(root);
-  assert.equal(diagnosis.status, "warning"); assert.match(diagnosis.warnings.join("\n"), /\.telos\/runs\/old\.json is Git-tracked/);
+  assert.deepEqual(Object.keys(created).sort(), ["config", "created", "path", "verify"]);
+  assert.equal(existsSync(join(root, ".gitignore")), false);
+  assert.throws(() => execFileSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "init", "--project-root", root, "--storage", "repository"], { encoding: "utf8", stdio: "pipe" }), /--storage is no longer supported/);
+  const trailing = repository({ "README.md": "initial" }, "", false);
+  assert.throws(() => execFileSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "init", "--project-root", trailing, "--storage"], { encoding: "utf8", stdio: "pipe" }), /--storage is no longer supported/);
+  assert.equal(existsSync(join(ws(trailing), "project.yml")), false);
 });
 
 test("doctor reports path counts and risk metadata and fails clearly", () => {
@@ -483,16 +554,16 @@ risks:
     caught: 0
 `);
   const result = doctorProject(root); assert.equal(result.modules[0].matchedPaths, 1); assert.equal(result.risks[0].origin, "AC1"); assert.equal(result.risks[0].caught, 0);
-  writeFileSync(join(root, ".telos", "project.yml"), `modules:
+  writeFileSync(join(ws(root), "project.yml"), `modules:
   - name: app
     paths: ["src/**"]
     verify:
       - node -e 'for(let i=1;i<=45;i++) console.error("line-"+i); process.exit(2)'
 `);
   assert.throws(() => doctorProject(root), (error: unknown) => { assert.ok(error instanceof VerificationError); assert.doesNotMatch(error.message, /line-5(?:\n|$)/); assert.match(error.message, /line-6/); assert.match(error.message, /line-45/); return true; });
-  writeFileSync(join(root, ".telos", "project.yml"), "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: [\"node -e \\\"setTimeout(()=>{}, 1000)\\\"\"]\n");
+  writeFileSync(join(ws(root), "project.yml"), "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: [\"node -e \\\"setTimeout(()=>{}, 1000)\\\"\"]\n");
   assert.throws(() => doctorProject(root, 20), /timed out/);
-  writeFileSync(join(root, ".telos", "project.yml"), "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: [\"missing-doctor-command\"]\n");
+  writeFileSync(join(ws(root), "project.yml"), "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: [\"missing-doctor-command\"]\n");
   assert.throws(() => doctorProject(root), /could not start/);
 });
 
@@ -518,8 +589,8 @@ test("initialization detects each supported toolchain marker", () => {
 
 test("requires a Git worktree with HEAD", () => {
   const root = mkdtempSync(join(tmpdir(), "telos-no-git-"));
-  mkdirSync(join(root, ".telos"), { recursive: true });
-  writeFileSync(join(root, ".telos", "project.yml"), "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: []\n");
+  mkdirSync(join(ws(root)), { recursive: true });
+  writeFileSync(join(ws(root), "project.yml"), "modules:\n  - name: app\n    paths: [\"src/**\"]\n    verify: []\n");
   expectVerificationError(() => verifyChanged(root), /Git worktree/);
 });
 
@@ -629,7 +700,7 @@ test("shared skills preserve Run and Eval workflow invariants", () => {
   const evalSkill = readFileSync(join(shared, "eval", "SKILL.md"), "utf8");
   const distributedEval = readFileSync(join(process.cwd(), "dist", "resources", "codex", "telos", "skills", "eval", "SKILL.md"), "utf8");
   const review = readFileSync(join(shared, "review", "SKILL.md"), "utf8");
-  assert.match(run, /Ensure `.telos\/project.yml` exists.*run `telos init --project-root \.`/); assert.match(run, /Eval owns `telos verify --changed`/); assert.match(run, /Never retry `uncertain` automatically/); assert.doesNotMatch(run, /rejected or uncertain.*retry/i);
+  assert.match(run, /Ensure the workspace `project.yml` exists.*run `telos init --project-root \.`/); assert.match(run, /Eval owns `telos verify --changed`/); assert.match(run, /Never retry `uncertain` automatically/); assert.doesNotMatch(run, /rejected or uncertain.*retry/i);
   assert.match(run, /`telos run record` closes an iteration; it does \*\*not\*\* necessarily close this\r?\nrequest/);
   assert.match(run, /`rejected` is an iteration result, not a terminal run result/);
   assert.match(run, /End\r?\nthe response only when the final result is `approved`, `uncertain`, `blocked`,\r?\nor the CLI iteration limit has been reached/);
@@ -639,7 +710,7 @@ test("shared skills preserve Run and Eval workflow invariants", () => {
   assert.match(run, /copy either its `Human review: none` conclusion or its `Human review recommended` table/);
   assert.match(run, /Do not rescan the diff, add rows, reclassify priorities, or duplicate the table/);
   assert.equal(distributedRun, run);
-  assert.match(evalSkill, /Run `telos verify --changed --project-root \.` exactly once/); assert.match(evalSkill, /A `no-op` result continues to semantic evaluation/); assert.match(evalSkill, /Ensure `.telos\/project.yml` exists/); assert.match(evalSkill, /another model or profile/);
+  assert.match(evalSkill, /Run `telos verify --changed --project-root \.` exactly once/); assert.match(evalSkill, /A `no-op` result continues to semantic evaluation/); assert.match(evalSkill, /Ensure the workspace `project.yml` exists/); assert.match(evalSkill, /another model or profile/);
   assert.match(evalSkill, /## Human review recommendations/);
   assert.match(evalSkill, /After successful mechanical verification and acceptance-criteria evaluation/);
   assert.match(evalSkill, /current uncommitted Git worktree diff, including staged and unstaged changes/);
@@ -693,7 +764,7 @@ test("shared skills preserve Run and Eval workflow invariants", () => {
   assert.ok(prdWorkflow.split(/\s+/).length >= 500);
   assert.match(prdWorkflow, /not call an explicitly unrequested candidate missing/);
   assert.match(prdWorkflow, /Run status is `complete`/); assert.match(prdWorkflow, /stored SPEC hash would no longer match/);
-  assert.match(spec, /If the workspace has no `.telos\/project.yml`, run `telos init --project-root \.`/);
+  assert.match(spec, /If the workspace has no `project.yml`, run `telos init --project-root \.`/);
   assert.match(spec, /run an edge-case discovery pass/);
   assert.match(spec, /observable behavior, policy, safety, data integrity, or verification/);
   assert.match(spec, /approved PRD decisions, repository code, tests, and documentation/);

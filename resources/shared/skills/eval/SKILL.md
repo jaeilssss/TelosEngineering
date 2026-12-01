@@ -12,7 +12,7 @@ Treat this skill as the evaluation orchestrator. The semantic judge should be in
 ## Workflow
 
 1. Before evaluation, run `telos update-status codex --project-root .` in Codex or `telos update-status claude --project-root .` in Claude Code when the CLI is available. If it prints a message, show that update recommendation before continuing.
-2. Ensure `.telos/project.yml` exists. If missing, run `telos init --project-root .` and show the complete generated configuration and inferred command (or `verify: []`) before continuing. An empty verify list requires explicit manual evidence before approval.
+2. Ensure the workspace `project.yml` exists. If missing, run `telos init --project-root .` and show the complete generated configuration and inferred command (or `verify: []`) before continuing. An empty verify list requires explicit manual evidence before approval.
 3. Read the selected Feature SPEC from the Telos workspace and extract acceptance criteria.
 4. Run `telos verify --changed --project-root .` exactly once. A `no-op` result continues to semantic evaluation. Before approving a scoped AC, run `telos evidence check --spec <workspace>/specs/<slug>/<slug>.spec.md --project-root .` (or the resolved legacy path); Eval still judges whether the evidence is true.
 5. Stop if mechanical checks fail; report the command and failure.
