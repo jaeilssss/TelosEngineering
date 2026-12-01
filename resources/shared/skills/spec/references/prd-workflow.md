@@ -4,7 +4,7 @@ Read this reference only when the Feature SPEC has a source Discovery PRD.
 
 ## PRD Traceability
 
-When a SPEC is created from a local PRD, add or update a row in that PRD's `Related SPECs` table after saving the SPEC, including drafts. Create the section if it is absent. Each row contains a Markdown link labeled with the SPEC's feature name and a short description of its responsibility. Compute the link relative to the PRD's directory; for `.telos/discoveries/<slug>/<slug>.prd.md`, a typical target is `../../specs/<spec-slug>/<spec-slug>.spec.md`. Do not rewrite an existing legacy `SPEC.md` link unless that row is otherwise being updated for a real change.
+When a SPEC is created from a local PRD, add or update a row in that PRD's `Related SPECs` table after saving the SPEC, including drafts. Create the section if it is absent. Each row contains a Markdown link labeled with the SPEC's feature name and a short description of its responsibility. Compute the link relative to the PRD's directory; for `<workspace>/discoveries/<slug>/<slug>.prd.md`, a typical target is `../../specs/<spec-slug>/<spec-slug>.spec.md`. Do not rewrite an existing legacy `SPEC.md` link unless that row is otherwise being updated for a real change.
 
 Match existing rows by their resolved target path and update them instead of adding duplicates. Preserve other rows, PRD requirements, and approval status. Register only files actually created, not planned candidates. If no source PRD was used, skip this step without creating a PRD.
 

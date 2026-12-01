@@ -12,8 +12,6 @@ export interface VerificationResult { status: "passed" | "no-op"; reason?: "no-c
 export interface FailedVerificationResult { status: "failed"; error: string; changedPaths: string[]; modules: string[]; commands: string[]; risks: string[]; }
 export type VerificationAttempt = VerificationResult | FailedVerificationResult;
 export class VerificationError extends Error { constructor(message: string, public attempt?: FailedVerificationResult) { super(message); } }
-export const runtimeStateIgnoreEntries = [".telos/runs/", ".telos/evals/", ".telos/active", ".telos/hook-warnings/"];
-export const isTelosRuntimeState = (path: string): boolean => runtimeStateIgnoreEntries.some((entry) => entry.endsWith("/") ? path === entry.slice(0, -1) || path.startsWith(entry) : path === entry);
 
 const strings = (value: unknown, field: string, allowEmpty = false): string[] => {
   if (!Array.isArray(value) || (!allowEmpty && value.length === 0) || value.some((item) => typeof item !== "string" || !item.trim())) throw new VerificationError(`${field} must be ${allowEmpty ? "a" : "a non-empty"} list of non-empty strings`);
@@ -22,7 +20,7 @@ const strings = (value: unknown, field: string, allowEmpty = false): string[] =>
 
 export function parseProjectConfig(text: string): ProjectConfig {
   let value: any;
-  try { value = parse(text); } catch (error) { throw new VerificationError(`cannot parse .telos/project.yml: ${(error as Error).message}`); }
+  try { value = parse(text); } catch (error) { throw new VerificationError(`cannot parse Telos project.yml: ${(error as Error).message}`); }
   if (!value || typeof value !== "object" || !Array.isArray(value.modules) || value.modules.length === 0) throw new VerificationError("project.yml must define at least one module\n\n  modules:\n    - name: all\n      paths: [\"**\"]\n      verify: [\"npm test\"]");
   const moduleNames = new Set<string>();
   const modules = value.modules.map((item: any): ModuleConfig => {
@@ -71,19 +69,17 @@ export function changedPaths(root: string): string[] {
 
 export function worktreeFingerprint(root: string): string {
   try {
-    const exclusions = runtimeStateIgnoreEntries.map((entry) => `:(exclude)${entry}`);
-    const hash = createHash("sha256"); hash.update(execFileSync("git", ["diff", "--binary", "HEAD", "--", ".", ...exclusions], { cwd: root, stdio: ["ignore", "pipe", "ignore"] }));
-    for (const path of gitLines(root, ["ls-files", "--others", "--exclude-standard"]).filter((path) => !isTelosRuntimeState(path)).sort()) { hash.update(`\0${path}\0`); hash.update(readFileSync(join(root, path))); }
+    const hash = createHash("sha256"); hash.update(execFileSync("git", ["diff", "--binary", "HEAD"], { cwd: root, stdio: ["ignore", "pipe", "ignore"] }));
+    for (const path of gitLines(root, ["ls-files", "--others", "--exclude-standard"]).sort()) { hash.update(`\0${path}\0`); hash.update(readFileSync(join(root, path))); }
     return hash.digest("hex");
   } catch { throw new VerificationError("cannot fingerprint Git worktree"); }
 }
 
 export function worktreePathDigests(root: string): Record<string, string> {
   try {
-    const exclusions = runtimeStateIgnoreEntries.map((entry) => `:(exclude)${entry}`);
-    const tracked = gitLines(root, ["diff", "--name-only", "HEAD", "--", ".", ...exclusions]);
+    const tracked = gitLines(root, ["diff", "--name-only", "HEAD"]);
     const untracked = gitLines(root, ["ls-files", "--others", "--exclude-standard"]);
-    return [...new Set([...tracked, ...untracked])].filter((path) => !isTelosRuntimeState(path)).sort().reduce<Record<string, string>>((digests, path) => {
+    return [...new Set([...tracked, ...untracked])].sort().reduce<Record<string, string>>((digests, path) => {
       const file = join(root, path);
       digests[path] = existsSync(file) ? createHash("sha256").update(readFileSync(file)).digest("hex") : "deleted";
       return digests;

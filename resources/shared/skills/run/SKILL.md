@@ -13,7 +13,7 @@ Run `telos workspace --project-root .` first. Use the selected frozen Feature SP
 2. Obtain the explicit Feature SPEC slug, then read it from the Telos workspace. Stop and direct the user to `$spec` if it is missing, draft, or has unresolved questions.
 3. Inspect the relevant repository paths and the current worktree state before implementation.
 4. Read the Spec baseline, Expected Change Surface, Verification Plan, and acceptance criteria. If meaningful baseline drift exists, ask the user to reconfirm the spec before changing code.
-5. Ensure `.telos/project.yml` exists. If it is missing, run `telos init --project-root .`, show the complete generated configuration and inferred command (or `verify: []`) to the user, then continue. `verify: []` permits implementation but requires explicit manual evidence before approval.
+5. Ensure the workspace `project.yml` exists. If it is missing, run `telos init --project-root .`, show the complete generated configuration and inferred command (or `verify: []`) to the user, then continue. `verify: []` permits implementation but requires explicit manual evidence before approval.
 6. Determine whether this is a new run or a resume.
    Run `telos run status --spec <slug> --project-root .` first.
 

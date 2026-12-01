@@ -71,14 +71,16 @@ telos update all
 discover → spec → run → eval
 ```
 
-1. `$discover` / `/telos:discover`는 기획서를 코드 변경 없이 검토 가능한 기술 PRD `.telos/discoveries/<slug>/<slug>.prd.md`로 만듭니다.
-2. `$spec` / `/telos:spec`은 목표를 측정 가능한 인수 기준이 담긴 하나 이상의 `.telos/specs/<slug>/<slug>.spec.md`로 만듭니다.
+1. `$discover` / `/telos:discover`는 기획서를 코드 변경 없이 검토 가능한 기술 PRD `<workspace>/discoveries/<slug>/<slug>.prd.md`로 만듭니다.
+2. `$spec` / `/telos:spec`은 목표를 측정 가능한 인수 기준이 담긴 하나 이상의 `<workspace>/specs/<slug>/<slug>.spec.md`로 만듭니다.
 3. `$run` / `/telos:run`은 구현 → 테스트 → 평가 Loop를 관리합니다.
 4. `$eval` / `/telos:eval`은 frozen Spec을 기준으로 근거를 확인해 approved, rejected, uncertain을 판정합니다.
 
-Telos의 프로젝트 산출물은 모두 `<프로젝트 루트>/.telos/`에 저장합니다. Feature SPEC, `project.yml`, Run 상태, Eval 리포트, 훅 경고가 여기에 포함됩니다. 프로젝트에서 처음 Telos를 실행할 때 기존 `~/.telos/projects/` 워크스페이스가 있으면 프로젝트 경로로 복사한 뒤, 이후에는 프로젝트 경로만 사용합니다. 사용자 홈의 `~/.telos/`는 그 외에는 설치된 연동 도구만 관리합니다.
+Telos의 프로젝트 산출물은 프로젝트마다 하나인 workspace `<workspace>` = `~/.telos/projects/<id>/`(또는 `$TELOS_HOME/projects/<id>/`)에 저장합니다. `project.yml`, `discoveries/`, `specs/`, `runs/`, `evals/`, `active`, `run-state.json`, 훅 경고가 여기에 포함되며, 프로젝트 디렉터리 안에는 아무것도 만들지 않습니다. 경로는 `telos workspace --project-root .`로 확인합니다.
 
-새 프로젝트에서 `$spec` 또는 `/telos:spec`을 시작할 때 `project.yml`이 없으면 `telos init`을 실행해 만듭니다. Feature SPEC과 `project.yml`은 Git으로 함께 관리합니다. `.gitignore`에는 Run 상태, Eval 리포트, 로컬 활성 SPEC 포인터, 훅 경고 표식처럼 개발자별 실행 중 상태만 추가합니다.
+`<id>`는 `<repo 이름>-<해시 12자리>`입니다. 해시는 정규화한 `origin` remote URL에서 만들기 때문에 같은 저장소의 HTTPS·SSH 표기, worktree, clone이 하나의 workspace를 공유합니다. remote가 없으면 절대 경로를 사용합니다. `<workspace>/project.yml`이 생기기 전 첫 실행에서는 이전 위치를 한 번에 모두 병합합니다. 대상은 `<프로젝트 루트>/.telos/`, 정규화 이전 remote id로 저장된 workspace, 경로 기반 id로 저장된 workspace입니다. 이미 있는 파일은 덮어쓰지 않습니다. 모든 파일이 복사된 원본은 삭제하고(`.telos/`가 Git에 추적되던 경우 삭제를 커밋하세요), `hook-warnings/` 밖에서 충돌한 파일이 있는 원본은 `Kept <원본>` 경고와 함께 남겨 수동 병합하게 합니다. 둘 다 있으면 `<workspace>`를 사용하고 남은 프로젝트 디렉터리에 대해 경고합니다.
+
+새 프로젝트에서 `$spec` 또는 `/telos:spec`을 시작할 때 `project.yml`이 없으면 `telos init`을 실행해 만듭니다.
 
 `$discover`가 만든 PRD는 사용자가 `OK`, `approved`, `승인`을 명시할 때까지 `draft` 상태를 유지합니다. draft PRD도 사용자가 원하면 SPEC 초안의 근거로 사용할 수 있습니다. 승인은 차단 규칙이 아니라 검토 완료를 나타내는 표시입니다.
 
@@ -91,7 +93,7 @@ PRD에서 만든 SPEC은 PRD의 `Related SPECs` 표에 연결됩니다. `$spec`�
 SPEC별 결정은 해당 SPEC에, 여러 SPEC에 적용되는 결정은 PRD의 `Shared Decisions`에 남깁니다. PRD의 연결된 SPEC 진행 현황과 다음 행동은 다음 명령으로 확인합니다.
 
 ```bash
-telos prd status --prd .telos/discoveries/order-flow/order-flow.prd.md --project-root .
+telos prd status --prd <workspace>/discoveries/order-flow/order-flow.prd.md --project-root .
 ```
 
 특정 SPEC만 확인하려면 `--spec <slug>`를 함께 사용합니다.
@@ -104,13 +106,13 @@ telos run record --spec payment-flow --project-root . --status approved --summar
 telos run status --spec payment-flow --project-root .
 ```
 
-`run`은 iteration을 `.telos/runs/<slug>.json`에, Eval 결과를 `.telos/evals/<slug>/<iteration>.md`에 기록합니다. 범위를 넓혀야 하거나, Spec과 저장소가 충돌하거나, 적절한 Capability가 없거나, 반복 제한에 도달하면 사용자에게 방향을 요청합니다.
+`run`은 iteration을 `<workspace>/runs/<slug>.json`에, Eval 결과를 `<workspace>/evals/<slug>/<iteration>.md`에 기록합니다. 범위를 넓혀야 하거나, Spec과 저장소가 충돌하거나, 적절한 Capability가 없거나, 반복 제한에 도달하면 사용자에게 방향을 요청합니다.
 
-`telos run start`는 선택한 slug를 Git에서 무시되는 개발자 로컬 파일 `.telos/active`에 기록합니다. 설치된 훅은 이 포인터와 `.telos/project.yml`의 경로 설정을 사용해, 활성 Feature SPEC에만 게이트를 적용합니다.
+`telos run start`는 선택한 slug를 `<workspace>/active`에 기록합니다. 설치된 훅은 이 포인터와 `<workspace>/project.yml`의 경로 설정을 사용해, 활성 Feature SPEC에만 게이트를 적용합니다.
 
 ## 프로젝트 검증과 scope 증거
 
-`.telos/project.yml`에는 프로젝트별 기계 검증을 기록합니다. `risks`는 변경 경로와 일치할 때만 실행되고, `scopes`는 인수 기준의 검증 범위를 선언합니다.
+`<workspace>/project.yml`에는 프로젝트별 기계 검증을 기록합니다. `risks`는 변경 경로와 일치할 때만 실행되고, `scopes`는 인수 기준의 검증 범위를 선언합니다.
 
 `verify`와 `risks[].check`의 명령은 사용자 권한으로 실행됩니다. 특히 신뢰하지 않는 PR에서 `project.yml`이 바뀌었다면 실행 전에 내용을 확인해야 합니다.
 
@@ -137,7 +139,7 @@ scope가 있는 AC에는 모든 scope별 증거를 남기고 존재 여부를 �
 
 ```bash
 telos verify --changed --project-root .
-telos evidence check --spec .telos/specs/payment-flow/payment-flow.spec.md --project-root .
+telos evidence check --spec <workspace>/specs/payment-flow/payment-flow.spec.md --project-root .
 ```
 
 ```bash
@@ -151,7 +153,7 @@ telos init --project-root .
 telos doctor --project-root .
 ```
 
-`init`은 `paths: ["**"]`인 모듈 하나를 만들고, 저장소 표식을 바탕으로 검증 명령을 최대 하나만 추론합니다. 확신할 수 없으면 `verify: []`을 기록합니다. 또한 `.telos/runs/`, `.telos/evals/`, `.telos/active`, `.telos/hook-warnings/`를 `.gitignore`에 추가합니다. `doctor`는 설정 파싱, 모듈별 경로 일치 수, 각 검증 명령의 결과와 잘못 추적된 Telos 런타임 상태를 보여줍니다.
+`init`은 `paths: ["**"]`인 모듈 하나를 만들고, 저장소 표식을 바탕으로 검증 명령을 최대 하나만 추론합니다. 확신할 수 없으면 `verify: []`을 기록하며 `.gitignore`는 수정하지 않습니다. `doctor`는 설정 파싱, 모듈별 경로 일치 수, 각 검증 명령의 결과와 프로젝트에 남아 있는 `.telos/` 디렉터리 경고를 보여줍니다.
 
 ## 이력과 리뷰
 

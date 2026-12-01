@@ -17,7 +17,7 @@ try {
   else if (args[0] === "update-status" && ["codex", "claude", "all"].includes(args[1])) (args[1] === "all" ? ["codex", "claude"] : [args[1]]).map((target) => updateStatus(target as "codex" | "claude", home)).forEach(output);
   else if (args[0] === "workspace") output(workspaceFor(root));
   else if (args[0] === "init") {
-    if (take("--storage") !== undefined) throw new Error("--storage is no longer supported; Telos data is always stored in <project-root>/.telos");
+    if (args.includes("--storage")) throw new Error("--storage is no longer supported; Telos data is always stored in ~/.telos/projects/<id>");
     output(initProject(root, args.includes("--force")));
   }
   else if (args[0] === "doctor") output(doctorProject(root));

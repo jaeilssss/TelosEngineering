@@ -71,14 +71,16 @@ If the plugin still shows an earlier version, use `/plugin` to verify that `telo
 discover → spec → run → eval
 ```
 
-1. `$discover` / `/telos:discover` turns a planning document into a reviewable technical PRD at `.telos/discoveries/<slug>/<slug>.prd.md` without changing code.
-2. `$spec` / `/telos:spec` creates one or more frozen Feature SPECs at `.telos/specs/<slug>/<slug>.spec.md` with measurable acceptance criteria.
+1. `$discover` / `/telos:discover` turns a planning document into a reviewable technical PRD at `<workspace>/discoveries/<slug>/<slug>.prd.md` without changing code.
+2. `$spec` / `/telos:spec` creates one or more frozen Feature SPECs at `<workspace>/specs/<slug>/<slug>.spec.md` with measurable acceptance criteria.
 3. `$run` / `/telos:run` manages the implementation → test → evaluation loop.
 4. `$eval` / `/telos:eval` approves, rejects, or marks the result uncertain using evidence from the frozen Spec.
 
-Telos stores every project artifact under `<project-root>/.telos/`: Feature SPECs, `project.yml`, run state, Eval reports, and hook warnings. On the first command in a project, it copies a matching legacy workspace from `~/.telos/projects/` when present, then uses the project directory. The user-level `~/.telos/` directory is otherwise only for installed integrations.
+Telos stores every project artifact in one workspace per project, `<workspace>` = `~/.telos/projects/<id>/` (or `$TELOS_HOME/projects/<id>/`): `project.yml`, `discoveries/`, `specs/`, `runs/`, `evals/`, `active`, `run-state.json`, and hook warnings. Nothing is written inside the project directory. `telos workspace --project-root .` prints the path.
 
-When `$spec` or `/telos:spec` starts in a new project, it runs `telos init` if `project.yml` is missing. Feature SPECs and `project.yml` are committed project files. Only runtime state is added to `.gitignore`: run state, Eval reports, the local active-SPEC pointer, and hook-warning markers.
+`<id>` is `<repo-name>-<12-char hash>`. The hash comes from the normalized `origin` remote URL, so HTTPS and SSH forms of the same repository, its worktrees, and its clones share one workspace. A repository without a remote uses its absolute path. On first use, before `<workspace>/project.yml` exists, Telos merges every earlier location in one pass: `<project-root>/.telos/`, the workspace under the pre-normalization remote id, and the workspace under the path-based id. Existing files are never overwritten. A source whose files were all copied is deleted (commit the removal if `.telos/` was tracked); a source with conflicting files outside `hook-warnings/` is kept and reported as `Kept <source>` for a manual merge. If both exist, Telos uses `<workspace>` and warns about the leftover project directory.
+
+When `$spec` or `/telos:spec` starts in a new project, it runs `telos init` if `project.yml` is missing.
 
 `$discover` keeps its PRD at `draft` until the user explicitly says `OK`, `approved`, or `승인`. A draft PRD can still seed a SPEC when the user chooses to continue; approval is a review signal, not a hard gate.
 
@@ -91,7 +93,7 @@ When a policy or scope changes within the same initiative, `$discover` can revis
 Keep feature-specific decisions in their SPEC and decisions that apply to multiple SPECs in the PRD's `Shared Decisions`. View the linked SPEC progress and next action with:
 
 ```bash
-telos prd status --prd .telos/discoveries/order-flow/order-flow.prd.md --project-root .
+telos prd status --prd <workspace>/discoveries/order-flow/order-flow.prd.md --project-root .
 ```
 
 Use `--spec <slug>` to inspect only one linked SPEC.
@@ -104,13 +106,13 @@ telos run record --spec payment-flow --project-root . --status approved --summar
 telos run status --spec payment-flow --project-root .
 ```
 
-`run` records iterations in `.telos/runs/<slug>.json` and Eval results in `.telos/evals/<slug>/<iteration>.md`. It stops for user direction when scope must expand, the Spec conflicts with the repository, no suitable capability is available, or the iteration limit is reached.
+`run` records iterations in `<workspace>/runs/<slug>.json` and Eval results in `<workspace>/evals/<slug>/<iteration>.md`. It stops for user direction when scope must expand, the Spec conflicts with the repository, no suitable capability is available, or the iteration limit is reached.
 
-`telos run start` records its slug in the developer-local, Git-ignored `.telos/active`. The installed hooks use that pointer to gate only paths declared by `.telos/project.yml` against the active Feature SPEC.
+`telos run start` records its slug in `<workspace>/active`. The installed hooks use that pointer to gate only paths declared by `<workspace>/project.yml` against the active Feature SPEC.
 
 ## Project verification and scope evidence
 
-`.telos/project.yml` keeps repository-specific checks out of prompts. Optional `risks` run only for matching changed paths; `scopes` declares coverage dimensions used by acceptance criteria.
+`<workspace>/project.yml` keeps repository-specific checks out of prompts. Optional `risks` run only for matching changed paths; `scopes` declares coverage dimensions used by acceptance criteria.
 
 ```yaml
 modules:
@@ -135,10 +137,10 @@ For a scoped criterion, provide evidence for every scope, then validate its pres
 
 ```bash
 telos verify --changed --project-root .
-telos evidence check --spec .telos/specs/payment-flow/payment-flow.spec.md --project-root .
+telos evidence check --spec <workspace>/specs/payment-flow/payment-flow.spec.md --project-root .
 ```
 
-Projects can make mechanical verification deterministic with a committed `.telos/project.yml`. `telos verify --changed` combines tracked changes from `HEAD` with untracked, non-ignored files, selects every matching module, then runs only that module's declared commands. An empty `verify` list requires manual verification and cannot pass automatically.
+Projects can make mechanical verification deterministic with `<workspace>/project.yml`. `telos verify --changed` combines tracked changes from `HEAD` with untracked, non-ignored files, selects every matching module, then runs only that module's declared commands. An empty `verify` list requires manual verification and cannot pass automatically.
 
 The commands in `verify` and `risks[].check` run with your permissions. Review changes to `project.yml` before executing them, especially changes from an untrusted pull request.
 
@@ -161,7 +163,7 @@ telos init --project-root .
 telos doctor --project-root .
 ```
 
-`init` creates one `paths: ["**"]` module and infers at most one verification command from repository markers. It writes `verify: []` when detection is uncertain, and adds `.telos/runs/`, `.telos/evals/`, `.telos/active`, and `.telos/hook-warnings/` to `.gitignore`. `doctor` parses the configuration, reports module path matches, checks every configured command, and warns about Git-tracked Telos runtime state.
+`init` creates one `paths: ["**"]` module and infers at most one verification command from repository markers. It writes `verify: []` when detection is uncertain and never edits `.gitignore`. `doctor` parses the configuration, reports module path matches, checks every configured command, and warns about a leftover project `.telos/` directory.
 
 ## History and review
 

@@ -188,7 +188,7 @@ export function recordResult(root: string, slug: string, status: EvalStatus, sum
     const paths = [...new Set([...Object.keys(snapshot.pathDigests ?? {}), ...Object.keys(current)])].filter((path) => snapshot.pathDigests?.[path] !== current[path]);
     throw new RunStateError(`worktree changed after verification.${paths.length ? `\nChanged paths since verification:\n${paths.map((path) => `- ${path}`).join("\n")}` : ""}\nRun \`telos verify --changed\` again.`);
   }
-  if (existsSync(reportPathFor(root, slug, state.iteration))) throw new RunStateError(`Eval report already exists: .telos/evals/${slug}/${state.iteration}.md`);
+  if (existsSync(reportPathFor(root, slug, state.iteration))) throw new RunStateError(`Eval report already exists: ${reportPathFor(root, slug, state.iteration)}`);
   const timestamp = now();
   state.history.push({ iteration: state.iteration, status, summary, at: timestamp });
   state.status = status === "approved" ? "complete" : status;
