@@ -78,7 +78,7 @@ discover → spec → run → eval
 
 Telos의 프로젝트 산출물은 프로젝트마다 하나인 workspace `<workspace>` = `~/.telos/projects/<id>/`(또는 `$TELOS_HOME/projects/<id>/`)에 저장합니다. `project.yml`, `discoveries/`, `specs/`, `runs/`, `evals/`, `active`, `run-state.json`, 훅 경고가 여기에 포함되며, 프로젝트 디렉터리 안에는 아무것도 만들지 않습니다. 경로는 `telos workspace --project-root .`로 확인합니다.
 
-`<id>`는 `<repo 이름>-<해시 12자리>`입니다. 해시는 정규화한 `origin` remote URL에서 만들기 때문에 같은 저장소의 HTTPS·SSH 표기, worktree, clone이 하나의 workspace를 공유합니다. remote가 없으면 절대 경로를 사용합니다. 처음 실행할 때 기존 `<프로젝트 루트>/.telos/`(그리고 정규화 이전 id로 저장된 workspace)가 있으면 `<workspace>`로 옮기고 원본을 삭제합니다. Git에 추적되던 파일이었다면 삭제를 커밋하세요. 둘 다 있으면 `<workspace>`를 사용하고 남은 프로젝트 디렉터리에 대해 경고합니다.
+`<id>`는 `<repo 이름>-<해시 12자리>`입니다. 해시는 정규화한 `origin` remote URL에서 만들기 때문에 같은 저장소의 HTTPS·SSH 표기, worktree, clone이 하나의 workspace를 공유합니다. remote가 없으면 절대 경로를 사용합니다. `<workspace>/project.yml`이 생기기 전 첫 실행에서는 이전 위치를 한 번에 모두 병합합니다. 대상은 `<프로젝트 루트>/.telos/`, 정규화 이전 remote id로 저장된 workspace, 경로 기반 id로 저장된 workspace입니다. 이미 있는 파일은 덮어쓰지 않습니다. 모든 파일이 복사된 원본은 삭제하고(`.telos/`가 Git에 추적되던 경우 삭제를 커밋하세요), `hook-warnings/` 밖에서 충돌한 파일이 있는 원본은 `Kept <원본>` 경고와 함께 남겨 수동 병합하게 합니다. 둘 다 있으면 `<workspace>`를 사용하고 남은 프로젝트 디렉터리에 대해 경고합니다.
 
 새 프로젝트에서 `$spec` 또는 `/telos:spec`을 시작할 때 `project.yml`이 없으면 `telos init`을 실행해 만듭니다.
 

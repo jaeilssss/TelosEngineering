@@ -10,7 +10,7 @@ import { doctorProject, initProject } from "./project-setup.js";
 import { historySince } from "./history.js";
 import { prdStatus } from "./prd-status.js";
 import { install, uninstall } from "./installers.js";
-import { legacyWorkspacePath, normalizeRemote, workspaceFor, workspaceId } from "./storage.js";
+import { legacyWorkspacePath, normalizeRemote, pathWorkspacePath, workspaceFor, workspaceId } from "./storage.js";
 import { featureSpecPath, featureSpecPaths } from "./document-paths.js";
 
 process.env.TELOS_HOME = mkdtempSync(join(tmpdir(), "telos-test-home-"));
@@ -96,7 +96,7 @@ test("moves a project .telos into the global workspace and deletes the original"
   const target = join(process.env.TELOS_HOME!, "projects", workspaceId(root));
   mkdirSync(join(target, "hook-warnings"), { recursive: true }); writeFileSync(join(target, "hook-warnings", "marker"), "");
   const workspace = workspaceFor(root);
-  assert.equal(workspace.migratedFrom, join(root, ".telos"));
+  assert.deepEqual(workspace.migratedFrom, [join(root, ".telos")]);
   assert.equal(readFileSync(join(workspace.path, "specs", "moved", "moved.spec.md"), "utf8"), "# moved\n");
   assert.equal(existsSync(join(workspace.path, "project.yml")), true);
   assert.equal(existsSync(join(workspace.path, "hook-warnings", "marker")), true);
@@ -116,9 +116,40 @@ test("moves a 2026-09-14 workspace id folder to the normalized id", () => {
   mkdirSync(join(legacy, "specs", "old"), { recursive: true });
   writeFileSync(join(legacy, "project.yml"), projectYml); writeFileSync(join(legacy, "specs", "old", "SPEC.md"), "# old\n");
   const workspace = workspaceFor(root);
-  assert.equal(workspace.migratedFrom, legacy);
+  assert.deepEqual(workspace.migratedFrom, [legacy]);
+  assert.deepEqual(workspace.warnings, [`Moved ${legacy} to ${workspace.path}.`]);
   assert.equal(readFileSync(join(workspace.path, "specs", "old", "SPEC.md"), "utf8"), "# old\n");
   assert.equal(existsSync(legacy), false);
+});
+
+test("merges project .telos, 2026-09-14 id and path id folders in one call", () => {
+  const root = gitRoot("telos-merge-three-", "https://github.com/a/merge-three.git");
+  const legacy = legacyWorkspacePath(root); const byPath = pathWorkspacePath(root);
+  mkdirSync(join(root, ".telos", "hook-warnings"), { recursive: true }); writeFileSync(join(root, ".telos", "hook-warnings", "m"), "");
+  mkdirSync(join(root, ".telos", "specs", "a"), { recursive: true }); writeFileSync(join(root, ".telos", "specs", "a", "a.spec.md"), "a");
+  mkdirSync(join(legacy, "specs", "b"), { recursive: true }); writeFileSync(join(legacy, "project.yml"), projectYml); writeFileSync(join(legacy, "specs", "b", "b.spec.md"), "b");
+  mkdirSync(join(byPath, "runs"), { recursive: true }); writeFileSync(join(byPath, "runs", "c.json"), "{}");
+  const workspace = workspaceFor(root);
+  assert.deepEqual(workspace.migratedFrom, [join(root, ".telos"), legacy, byPath]);
+  assert.deepEqual(workspace.warnings, [`Moved ${join(root, ".telos")} to ${workspace.path}; commit the removal of tracked .telos files.`, `Moved ${legacy} to ${workspace.path}.`, `Moved ${byPath} to ${workspace.path}.`]);
+  for (const file of [["specs", "a", "a.spec.md"], ["project.yml"], ["specs", "b", "b.spec.md"], ["runs", "c.json"], ["hook-warnings", "m"]]) assert.equal(existsSync(join(workspace.path, ...file)), true, file.join("/"));
+  for (const source of [join(root, ".telos"), legacy, byPath]) assert.equal(existsSync(source), false, source);
+  assert.equal(workspaceFor(root).migratedFrom, undefined);
+});
+
+test("keeps a source with conflicting files and deletes one whose only conflicts are hook warnings", () => {
+  const root = gitRoot("telos-merge-conflict-", "git@github.com:a/merge-conflict.git");
+  const legacy = legacyWorkspacePath(root); const byPath = pathWorkspacePath(root);
+  mkdirSync(join(root, ".telos", "hook-warnings"), { recursive: true }); writeFileSync(join(root, ".telos", "hook-warnings", "m"), "local");
+  mkdirSync(join(legacy, "hook-warnings"), { recursive: true }); writeFileSync(join(legacy, "hook-warnings", "m"), "legacy"); writeFileSync(join(legacy, "project.yml"), projectYml);
+  mkdirSync(join(byPath, "specs", "p"), { recursive: true }); writeFileSync(join(byPath, "project.yml"), "path"); writeFileSync(join(byPath, "specs", "p", "p.spec.md"), "p");
+  const workspace = workspaceFor(root);
+  assert.equal(existsSync(legacy), false);
+  assert.equal(readFileSync(join(workspace.path, "hook-warnings", "m"), "utf8"), "local");
+  assert.equal(readFileSync(join(workspace.path, "project.yml"), "utf8"), projectYml);
+  assert.equal(readFileSync(join(workspace.path, "specs", "p", "p.spec.md"), "utf8"), "p");
+  assert.equal(readFileSync(join(byPath, "project.yml"), "utf8"), "path");
+  assert.equal(workspace.warnings.at(-1), `Kept ${byPath}: 1 file(s) already exist in ${workspace.path}; merge them manually.`);
 });
 
 test("keeps a project .telos and warns when the global workspace is already initialized", () => {
