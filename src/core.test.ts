@@ -684,7 +684,7 @@ test("supports an isolated install, reinstall, and uninstall round trip", () => 
   assert.equal(existsSync(join(marketplace, "plugins", "telos", "skills", "review", "SKILL.md")), true);
   assert.equal(existsSync(join(marketplace, "plugins", "telos", "skills", "discover", "assets", "PRD.template.md")), true);
   assert.equal(existsSync(join(marketplace, "plugins", "telos", "agents")), false);
-  for (const skill of ["discover", "spec", "run", "eval", "review"]) assert.equal(
+  for (const skill of ["discover", "spec", "run", "eval", "review", "doc"]) assert.equal(
     readFileSync(join(marketplace, "plugins", "telos", "skills", skill, "SKILL.md"), "utf8"),
     readFileSync(join(home, "plugins", "telos", "skills", skill, "SKILL.md"), "utf8")
   );
@@ -715,6 +715,45 @@ test("uses project configuration for distinct frontend and JVM-style module path
 `);
   writeFileSync(join(root, "web", "App.tsx"), "changed"); assert.deepEqual(verifyChanged(root).modules, ["web"]);
   writeFileSync(join(root, "core", "App.kt"), "changed"); assert.deepEqual(verifyChanged(root).modules, ["web", "core"]);
+});
+
+test("doc skill documents SPECs or topics only after an approved plan", () => {
+  const root = process.cwd();
+  const doc = readFileSync(join(root, "resources", "shared", "skills", "doc", "SKILL.md"), "utf8");
+  assert.match(doc, /^---\r?\nname: doc\r?\n/);
+  for (const phrase of [
+    "SPEC mode", "Topic mode",
+    "If any argument is not an existing SPEC slug, use Topic mode",
+    "If no argument is given, ask for a SPEC slug or a topic",
+    "List the search terms and the code files you read",
+    "If no related code is found, do not create a document",
+    "Needs confirmation",
+    "If only `docs/` exists", "If only `doc/` exists", "If neither exists, create `doc/`", "If both exist, ask the user",
+    "Never create one document per SPEC slug",
+    "| File | Action | Section | Change summary | Sources |", "Write only after the user approves the plan",
+    "Only create or edit Markdown (`.md`) files inside the docs directory",
+    "Follow the existing document's style",
+    "For a new document, follow the style and file naming of the nearest existing document in the same directory",
+    "Use the default template only when the docs directory has no Markdown documents",
+    "State the intended reader and scope in the first paragraph",
+    "Replace outdated statements instead of appending", "Keep unrelated sections unchanged",
+    "Do not include Telos process details such as AC numbers, iterations, run status, or workspace paths",
+    "Copy commands, configuration keys, API paths, and code examples from the current code",
+    "Do not include secrets, credentials, internal hostnames, or personal data",
+    "add a link to it from the existing index",
+    "Check that every relative link and referenced code path exists",
+    "report the changed files and the remaining Needs confirmation items",
+    "Do not document behavior that the current code does not confirm",
+    "If a SPEC's run status is not `complete`",
+  ]) assert.ok(doc.includes(phrase), `doc skill is missing: ${phrase}`);
+  const evalSkill = readFileSync(join(root, "resources", "shared", "skills", "eval", "SKILL.md"), "utf8");
+  assert.ok(evalSkill.includes("When every acceptance criterion is approved, end the Summary with: Recommended next step: `$doc <slug>` (or `/telos:doc <slug>`) to update project docs. Do not create or edit project docs during Eval."));
+  const plugin = JSON.parse(readFileSync(join(root, "resources", "codex", "telos", ".codex-plugin", "plugin.json"), "utf8"));
+  assert.ok(plugin.interface.shortDescription.includes("$doc"));
+  assert.ok(plugin.interface.longDescription.includes("$doc"));
+  assert.ok(plugin.interface.defaultPrompt.some((prompt: string) => prompt.includes("$doc")));
+  assert.ok(readFileSync(join(root, "resources", "claude-marketplace", "plugins", "telos", "scripts", "session_context.mjs"), "utf8").includes("/telos:doc"));
+  for (const readme of ["README.md", "README_KR.md"]) assert.ok(readFileSync(join(root, readme), "utf8").includes("`$doc` / `/telos:doc`"), readme);
 });
 
 test("shared skills preserve Run and Eval workflow invariants", () => {
