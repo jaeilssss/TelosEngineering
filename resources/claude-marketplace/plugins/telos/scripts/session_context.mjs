@@ -48,5 +48,5 @@ if (problem) {
 }
 console.log(`Telos spec-first context:
 - Feature contracts live in the Telos workspace; use \`telos workspace --project-root .\` to locate them.
-- Use /telos:spec to freeze a contract, /telos:run for the bounded loop, /telos:eval for evidence-based judgment, and /telos:review for report-only history proposals.
+- Use /telos:spec to freeze a contract, /telos:run for the bounded loop, /telos:eval for evidence-based judgment, /telos:review for report-only history proposals, and /telos:doc to update project docs after approval.
 - The current harness selects implementation capabilities. Eval owns mechanical verification and runs it once per iteration.`);

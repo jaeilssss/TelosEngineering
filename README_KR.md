@@ -68,13 +68,14 @@ telos update all
 ## 워크플로우
 
 ```text
-discover → spec → run → eval
+discover → spec → run → eval → doc
 ```
 
 1. `$discover` / `/telos:discover`는 기획서를 코드 변경 없이 검토 가능한 기술 PRD `<workspace>/discoveries/<slug>/<slug>.prd.md`로 만듭니다.
 2. `$spec` / `/telos:spec`은 목표를 측정 가능한 인수 기준이 담긴 하나 이상의 `<workspace>/specs/<slug>/<slug>.spec.md`로 만듭니다.
 3. `$run` / `/telos:run`은 구현 → 테스트 → 평가 Loop를 관리합니다.
 4. `$eval` / `/telos:eval`은 frozen Spec을 기준으로 근거를 확인해 approved, rejected, uncertain을 판정합니다.
+5. `$doc` / `/telos:doc`은 프로젝트의 `docs/` 또는 `doc/`(둘 다 없으면 `doc/` 생성) 문서를 갱신합니다. 끝난 작업은 SPEC slug를 하나 이상, 기존 기능은 `$doc 출고`처럼 주제를 넘기면 코드를 근거로 문서화합니다. `File | Action | Section | Change summary | Sources` 계획을 먼저 보여 주고 승인 뒤에만 쓰며, 기존 문서의 양식을 따르고 Markdown만 고치고 커밋하지 않습니다. eval은 승인 후 안내만 하고 자동으로 실행하지 않습니다.
 
 Telos의 프로젝트 산출물은 프로젝트마다 하나인 workspace `<workspace>` = `~/.telos/projects/<id>/`(또는 `$TELOS_HOME/projects/<id>/`)에 저장합니다. `project.yml`, `discoveries/`, `specs/`, `runs/`, `evals/`, `active`, `run-state.json`, 훅 경고가 여기에 포함되며, 프로젝트 디렉터리 안에는 아무것도 만들지 않습니다. 경로는 `telos workspace --project-root .`로 확인합니다.
 

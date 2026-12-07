@@ -68,13 +68,14 @@ If the plugin still shows an earlier version, use `/plugin` to verify that `telo
 ## Workflow
 
 ```text
-discover → spec → run → eval
+discover → spec → run → eval → doc
 ```
 
 1. `$discover` / `/telos:discover` turns a planning document into a reviewable technical PRD at `<workspace>/discoveries/<slug>/<slug>.prd.md` without changing code.
 2. `$spec` / `/telos:spec` creates one or more frozen Feature SPECs at `<workspace>/specs/<slug>/<slug>.spec.md` with measurable acceptance criteria.
 3. `$run` / `/telos:run` manages the implementation → test → evaluation loop.
 4. `$eval` / `/telos:eval` approves, rejects, or marks the result uncertain using evidence from the frozen Spec.
+5. `$doc` / `/telos:doc` updates project documentation in `docs/` or `doc/` (created as `doc/` when neither exists). Pass one or more SPEC slugs to document finished work, or a topic such as `$doc checkout` to document an existing feature from its code. It shows a `File | Action | Section | Change summary | Sources` plan and writes only after approval, follows the existing documents' style, edits only Markdown, and never commits. Eval suggests it after approval but never runs it automatically.
 
 Telos stores every project artifact in one workspace per project, `<workspace>` = `~/.telos/projects/<id>/` (or `$TELOS_HOME/projects/<id>/`): `project.yml`, `discoveries/`, `specs/`, `runs/`, `evals/`, `active`, `run-state.json`, and hook warnings. Nothing is written inside the project directory. `telos workspace --project-root .` prints the path.
 

@@ -1,6 +1,6 @@
 {
   "name": "telos",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "description": "Spec-driven capability orchestration for Codex using SPEC.md as the goal contract.",
   "author": {
     "name": "Telos"
@@ -8,8 +8,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Telos",
-    "shortDescription": "Use $discover, $spec, $run, $eval, and $review.",
-    "longDescription": "Adds Telos skills: $discover creates a reviewable technical PRD, $spec freezes a goal contract, $run manages its bounded loop, $eval verifies evidence, and $review proposes prevention from rejection history.",
+    "shortDescription": "Use $discover, $spec, $run, $eval, $review, and $doc.",
+    "longDescription": "Adds Telos skills: $discover creates a reviewable technical PRD, $spec freezes a goal contract, $run manages its bounded loop, $eval verifies evidence, $review proposes prevention from rejection history, and $doc updates project docs from SPECs or a topic.",
     "developerName": "Telos",
     "category": "Productivity",
     "capabilities": ["Write"],
@@ -18,7 +18,8 @@
       "$spec \"승인된 PRD를 기준으로 만들 기능 설명\"",
       "$run",
       "$eval",
-      "$review"
+      "$review",
+      "$doc \"기능 slug 또는 문서화할 주제\""
     ]
   }
 }
